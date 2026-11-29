@@ -132,3 +132,35 @@ func TestFileSearchRootsUniqueOnBothFilesystems(t *testing.T) {
 		t.Fatalf("got %d roots, want %d", len(roots), want)
 	}
 }
+
+func TestFileSearcherSkipsScratchDirsAndNestedCheckouts(t *testing.T) {
+	root := t.TempDir()
+	must := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(root, "self", rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must("MISSIONS/brief/notes.md", "Surabaya conference notes")
+	must("MISSIONS/brief/tmp_2026-07-26_1300/scratch.md", "Surabaya scratch")
+	must("MISSIONS/brief/TMP-old/scratch.md", "Surabaya scratch")
+	must("MISSIONS/brief/clone/.git/HEAD", "ref: refs/heads/main")
+	must("MISSIONS/brief/clone/README.md", "Surabaya third-party readme")
+	must("MISSIONS/brief/temporal/plan.md", "Surabaya temporal plan")
+	got, err := (FileSearcher{Workspace: root}).Search(context.Background(), "Surabaya")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sources []string
+	for _, c := range got {
+		sources = append(sources, c.Source)
+	}
+	want := "self/MISSIONS/brief/notes.md,self/MISSIONS/brief/temporal/plan.md"
+	if strings.Join(sources, ",") != want {
+		t.Fatalf("sources = %v, want %s", sources, want)
+	}
+}

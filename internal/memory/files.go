@@ -53,7 +53,7 @@ func (s FileSearcher) Search(ctx context.Context, query string) ([]Chunk, error)
 				return nil
 			}
 			if d.IsDir() {
-				if path != root && skip[d.Name()] {
+				if path != root && (skip[d.Name()] || isScratchDir(path, d.Name())) {
 					return filepath.SkipDir
 				}
 				return nil
@@ -155,6 +155,23 @@ func (s FileSearcher) Search(ctx context.Context, query string) ([]Chunk, error)
 	}
 	return out, nil
 }
+
+// isScratchDir reports working directories that hold transient or third-party
+// material rather than curated memory: dated scratch folders such as
+// "tmp_2026-07-26_1300" and nested repository checkouts (a directory with its
+// own .git entry). Their text matches common query terms and crowds out real
+// notes.
+func isScratchDir(path, name string) bool {
+	lower := strings.ToLower(name)
+	for _, prefix := range []string{"tmp_", "tmp-", "tmp."} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	_, err := os.Lstat(filepath.Join(path, ".git"))
+	return err == nil
+}
+
 func queryTerms(s string) []string {
 	stop := map[string]bool{"the": true, "and": true, "for": true, "with": true, "that": true, "this": true, "what": true, "when": true, "where": true, "how": true, "you": true, "your": true, "have": true, "from": true, "into": true, "then": true, "there": true, "about": true, "just": true, "please": true, "could": true, "would": true, "should": true, "make": true, "does": true, "are": true, "can": true, "will": true}
 	var out []string
