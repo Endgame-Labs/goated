@@ -48,11 +48,28 @@ etime_to_seconds() {
 # session open and block all message processing.
 reap_stuck_helpers() {
     local procs
+    # Match a goat helper by EXECUTABLE plus SUBCOMMAND only (argv[0] and
+    # argv[1]) — never by substring-searching the rest of the command line.
+    #
+    # Why: cron/subagent prompts are passed to the headless runtime as
+    # `goated-fw ... --prompt "<entire prompt text>"`, so a prompt that merely
+    # *mentions* `./goat send_user_message` (many do, in their delivery
+    # instructions) puts that substring into a long-running cron agent's own
+    # argv. A substring grep then matches the cron agent itself and, once past
+    # the threshold below, kills it mid-run: the cron exits nonzero and its job
+    # log is left empty. Reap only real helper processes.
+    #
     # pgrep cannot return elapsed time portably; macOS ps also lacks etimes.
     # shellcheck disable=SC2009
     procs=$(ps -axo pid=,etime=,command= 2>/dev/null \
-        | grep -E 'goat send_user_(message|file)' \
-        | grep -v grep || true)
+        | awk '
+            function base(s) { sub(/^.*\//, "", s); return s }
+            {
+                exe = base($3)
+                if (exe != "goat") next
+                if ($4 != "send_user_message" && $4 != "send_user_file") next
+                print $1 " " $2
+            }' || true)
     [ -z "$procs" ] && return 0
     while IFS= read -r line; do
         [ -z "$line" ] && continue
